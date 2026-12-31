@@ -399,8 +399,10 @@ bool rgb_matrix_indicators_advanced_kb(uint8_t led_min, uint8_t led_max) {
 void wireless_send_nkro(report_nkro_t *report) {
     static report_keyboard_t temp_report_keyboard                 = {0};
     uint8_t                  wls_report_nkro[MD_SND_CMD_NKRO_LEN] = {0};
+    static bool              nkro_active                          = false;
 
     if (MD_STATE_PAIRING == *md_getp_state()) {
+        nkro_active = false;
         return;
     }
 
@@ -485,7 +487,21 @@ void wireless_send_nkro(report_nkro_t *report) {
 
     extern host_driver_t wireless_driver;
     wireless_driver.send_keyboard(&temp_report_keyboard);
-    md_send_nkro(wls_report_nkro);
+
+    bool nkro_nonzero = false;
+    for (uint8_t i = 0; i < MD_SND_CMD_NKRO_LEN; i++) {
+        if (wls_report_nkro[i] != 0) {
+            nkro_nonzero = true;
+            break;
+        }
+    }
+
+    // Only send the extra NKRO bitmap while keys beyond the 5-key boot report
+    // are active, and send one zero bitmap when the last of them is released.
+    if (nkro_nonzero || nkro_active) {
+        md_send_nkro(wls_report_nkro);
+    }
+    nkro_active = nkro_nonzero;
 }
 
 // Temporarily moved to lpws_wb32.c
