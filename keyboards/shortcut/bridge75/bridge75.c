@@ -162,9 +162,8 @@ static bool fn_layer_active(void) {
 #    ifndef BATTERY_BAR_VAL
 #        define BATTERY_BAR_VAL RGB_INDICATOR_BRIGHTNESS
 #    endif
-#    define BATTERY_BAR_CHARGE_STEP_MS 100
-#    define BATTERY_BAR_CHARGE_HOLD_MS 300
-#    define BATTERY_BAR_CHARGE_OFF_MS 200
+#    define BATTERY_BAR_CHARGE_STEP_MS 1000
+#    define BATTERY_BAR_CHARGE_HOLD_MS 1000
 #    define BATTERY_BAR_GREEN_HUE 85
 
 static uint32_t battery_bar_charge_start  = 0;
@@ -184,19 +183,22 @@ static void battery_bar_anim_update(void) {
     }
 }
 
-static uint8_t battery_bar_charge_lit(void) {
-    const uint32_t fill_ms  = BATTERY_BAR_LED_COUNT * BATTERY_BAR_CHARGE_STEP_MS;
-    const uint32_t hold_end = fill_ms + BATTERY_BAR_CHARGE_HOLD_MS;
-    const uint32_t cycle_ms = hold_end + BATTERY_BAR_CHARGE_OFF_MS;
+static uint8_t battery_bar_level_lit(uint8_t bat_level) {
+    uint8_t lit = (uint8_t)(((uint16_t)bat_level * BATTERY_BAR_LED_COUNT + 99) / 100);
+    return (lit > BATTERY_BAR_LED_COUNT) ? BATTERY_BAR_LED_COUNT : lit;
+}
+
+static uint8_t battery_bar_charge_lit(uint8_t bat_level) {
+    uint8_t        base_lit = battery_bar_level_lit(bat_level);
+    const uint32_t missing  = BATTERY_BAR_LED_COUNT - base_lit;
+    const uint32_t fill_ms  = missing * BATTERY_BAR_CHARGE_STEP_MS;
+    const uint32_t cycle_ms = fill_ms + BATTERY_BAR_CHARGE_HOLD_MS;
     uint32_t       elapsed  = timer_elapsed32(battery_bar_charge_start) % cycle_ms;
 
     if (elapsed < fill_ms) {
-        return (uint8_t)(elapsed / BATTERY_BAR_CHARGE_STEP_MS) + 1;
+        return base_lit + (uint8_t)(elapsed / BATTERY_BAR_CHARGE_STEP_MS);
     }
-    if (elapsed < hold_end) {
-        return BATTERY_BAR_LED_COUNT;
-    }
-    return 0;
+    return BATTERY_BAR_LED_COUNT;
 }
 
 static void battery_bar_draw(uint8_t led_min, uint8_t led_max) {
@@ -204,23 +206,24 @@ static void battery_bar_draw(uint8_t led_min, uint8_t led_max) {
 
     bool    cable_in = gpio_read_pin(BT_CABLE_PIN);
     bool    charging = cable_in && !gpio_read_pin(BT_CHARGE_PIN);
-    uint8_t lit      = 0;
-    uint8_t red      = 0;
-    uint8_t green    = 0;
-    uint8_t blue     = 0;
+    uint8_t bat_level = *md_getp_bat();
+    uint8_t lit       = 0;
+    uint8_t red       = 0;
+    uint8_t green     = 0;
+    uint8_t blue      = 0;
+
+    if (bat_level > 100) {
+        bat_level = 100;
+    }
 
     if (charging) {
-        lit = battery_bar_charge_lit();
+        lit = battery_bar_charge_lit(bat_level);
         red = green = blue = BATTERY_BAR_VAL;
     } else {
-        uint8_t bat_level = *md_getp_bat();
-        if (bat_level > 100) {
-            bat_level = 100;
-        }
         if (cable_in) {
             bat_level = 100;
         }
-        lit = (uint8_t)(((uint16_t)bat_level * BATTERY_BAR_LED_COUNT + 99) / 100);
+        lit           = battery_bar_level_lit(bat_level);
         uint8_t hue   = (uint16_t)bat_level * BATTERY_BAR_GREEN_HUE / 100;
         rgb_t   color = hsv_to_rgb((hsv_t){hue, 255, BATTERY_BAR_VAL});
         red           = color.r;
