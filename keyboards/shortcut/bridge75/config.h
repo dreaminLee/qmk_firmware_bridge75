@@ -12,6 +12,9 @@
 #define RGB_ADJ_WHITE   0xC8, 0xC8, 0xC8
 #define RGB_ADJ_YELLOW  0xC8, 0x64, 0x00
 
+/* Fixed 50% indicator brightness (RGB_MATRIX_MAXIMUM_BRIGHTNESS is 200) */
+#define RGB_INDICATOR_BRIGHTNESS 100
+
 /* FLASH */
 #define SPI_DRIVER SPIDQ
 #define SPI_SCK_PIN B3

@@ -153,6 +153,135 @@ static void long_pressed_keys_hook(void) {
     }
 }
 
+#ifdef BATTERY_BAR_LED_COUNT
+static bool fn_layer_active(void) {
+    uint8_t current_layer = get_highest_layer(default_layer_state | layer_state);
+    return (current_layer == 1) || (current_layer == 3);
+}
+
+#    ifndef BATTERY_BAR_VAL
+#        define BATTERY_BAR_VAL RGB_INDICATOR_BRIGHTNESS
+#    endif
+#    define BATTERY_BAR_CHARGE_STEP_MS 100
+#    define BATTERY_BAR_CHARGE_HOLD_MS 300
+#    define BATTERY_BAR_CHARGE_OFF_MS 200
+#    define BATTERY_BAR_GREEN_HUE 85
+
+static uint32_t battery_bar_charge_start  = 0;
+static bool     battery_bar_charge_active = false;
+
+static bool battery_bar_is_charging(void) {
+    return gpio_read_pin(BT_CABLE_PIN) && !gpio_read_pin(BT_CHARGE_PIN);
+}
+
+static void battery_bar_anim_update(void) {
+    bool active = fn_layer_active() && battery_bar_is_charging();
+    if (!active) {
+        battery_bar_charge_active = false;
+    } else if (!battery_bar_charge_active) {
+        battery_bar_charge_active = true;
+        battery_bar_charge_start  = timer_read32();
+    }
+}
+
+static uint8_t battery_bar_charge_lit(void) {
+    const uint32_t fill_ms  = BATTERY_BAR_LED_COUNT * BATTERY_BAR_CHARGE_STEP_MS;
+    const uint32_t hold_end = fill_ms + BATTERY_BAR_CHARGE_HOLD_MS;
+    const uint32_t cycle_ms = hold_end + BATTERY_BAR_CHARGE_OFF_MS;
+    uint32_t       elapsed  = timer_elapsed32(battery_bar_charge_start) % cycle_ms;
+
+    if (elapsed < fill_ms) {
+        return (uint8_t)(elapsed / BATTERY_BAR_CHARGE_STEP_MS) + 1;
+    }
+    if (elapsed < hold_end) {
+        return BATTERY_BAR_LED_COUNT;
+    }
+    return 0;
+}
+
+static void battery_bar_draw(uint8_t led_min, uint8_t led_max) {
+    battery_bar_anim_update();
+
+    bool    cable_in = gpio_read_pin(BT_CABLE_PIN);
+    bool    charging = cable_in && !gpio_read_pin(BT_CHARGE_PIN);
+    uint8_t lit      = 0;
+    uint8_t red      = 0;
+    uint8_t green    = 0;
+    uint8_t blue     = 0;
+
+    if (charging) {
+        lit = battery_bar_charge_lit();
+        red = green = blue = BATTERY_BAR_VAL;
+    } else {
+        uint8_t bat_level = *md_getp_bat();
+        if (bat_level > 100) {
+            bat_level = 100;
+        }
+        if (cable_in) {
+            bat_level = 100;
+        }
+        lit = (uint8_t)(((uint16_t)bat_level * BATTERY_BAR_LED_COUNT + 99) / 100);
+        uint8_t hue   = (uint16_t)bat_level * BATTERY_BAR_GREEN_HUE / 100;
+        rgb_t   color = hsv_to_rgb((hsv_t){hue, 255, BATTERY_BAR_VAL});
+        red           = color.r;
+        green         = color.g;
+        blue          = color.b;
+    }
+
+    for (uint8_t i = 0; i < BATTERY_BAR_LED_COUNT; i++) {
+        uint8_t index = BATTERY_BAR_FIRST_INDEX + i;
+        if (index < led_min || index >= led_max) {
+            continue;
+        }
+        if (i < lit) {
+            rgb_matrix_set_color(index, red, green, blue);
+        } else {
+            rgb_matrix_set_color(index, RGB_OFF);
+        }
+    }
+}
+#endif
+
+static void bridge75_off_indicators_task(void) {
+    static bool     drawn         = false;
+    static uint32_t refresh_timer = 0;
+
+#ifdef BATTERY_BAR_LED_COUNT
+    battery_bar_anim_update();
+#endif
+
+    bool rgb_off      = !rgb_matrix_is_enabled() && !usb_rgb_off;
+    bool caps_on      = host_keyboard_led_state().caps_lock;
+    bool show_battery = false;
+#ifdef BATTERY_BAR_LED_COUNT
+    show_battery = fn_layer_active();
+#endif
+    bool need_draw = rgb_off && (show_battery || caps_on);
+
+    if (need_draw) {
+        if (!drawn || timer_elapsed32(refresh_timer) >= 50) {
+            rgb_matrix_set_color_all(RGB_OFF);
+#ifdef BATTERY_BAR_LED_COUNT
+            if (show_battery) {
+                battery_bar_draw(0, RGB_MATRIX_LED_COUNT);
+            }
+#endif
+            if (caps_on) {
+                rgb_matrix_set_color(CAPSLOCK_INDEX, RGB_INDICATOR_BRIGHTNESS, RGB_INDICATOR_BRIGHTNESS, RGB_INDICATOR_BRIGHTNESS);
+            }
+            rgb_matrix_update_pwm_buffers();
+            refresh_timer = timer_read32();
+            drawn         = true;
+        }
+    } else if (drawn) {
+        if (!rgb_matrix_is_enabled() && !usb_rgb_off) {
+            rgb_matrix_set_color_all(RGB_OFF);
+            rgb_matrix_update_pwm_buffers();
+        }
+        drawn = false;
+    }
+}
+
 void wireless_housekeeping_task_kb(void) {
     if (confinfo.sleep_off) {
         // Prevent RGB matrix timeout by keeping activity timer fresh
@@ -172,6 +301,8 @@ void wireless_housekeeping_task_kb(void) {
 
     // Check for long-press on wireless keys
     long_pressed_keys_hook();
+
+    bridge75_off_indicators_task();
 }
 
 void wireless_post_task(void) {
@@ -364,6 +495,9 @@ bool rgb_matrix_indicators_advanced_kb(uint8_t led_min, uint8_t led_max) {
             }
         }
 
+#ifdef BATTERY_BAR_LED_COUNT
+        battery_bar_draw(led_min, led_max);
+#else
         if (gpio_read_pin(BT_CABLE_PIN) && !gpio_read_pin(BT_CHARGE_PIN)) {
             // Check if we are plugged in and charging
             rgb_matrix_set_color(ESCAPE_INDEX, RGB_ADJ_WHITE);
@@ -382,6 +516,7 @@ bool rgb_matrix_indicators_advanced_kb(uint8_t led_min, uint8_t led_max) {
                 rgb_matrix_set_color(ESCAPE_INDEX, RGB_OFF);
             }
         }
+#endif
 
         // Show active connection
         connection_indicators();
@@ -536,7 +671,7 @@ bool rgb_matrix_indicators_kb(void) {
         return false;
     }
     if (host_keyboard_led_state().caps_lock ) {
-        rgb_matrix_set_color(CAPSLOCK_INDEX, 0xFF, 0xFF, 0xFF);
+        rgb_matrix_set_color(CAPSLOCK_INDEX, RGB_INDICATOR_BRIGHTNESS, RGB_INDICATOR_BRIGHTNESS, RGB_INDICATOR_BRIGHTNESS);
     }
     return true;
 }
