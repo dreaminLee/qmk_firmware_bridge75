@@ -486,7 +486,7 @@ bool rgb_matrix_indicators_advanced_kb(uint8_t led_min, uint8_t led_max) {
                 uint8_t index = g_led_config.matrix_co[row][col];
 
                 if (index >= led_min && index < led_max && index != NO_LED && keymap_key_to_keycode(layer, (keypos_t){col, row}) > KC_TRNS) {
-                    if (current_layer == 3) {
+                    if (current_layer == 1) {
                         rgb_matrix_set_color(index, RGB_ADJ_BLUE);
                     } else {
                         rgb_matrix_set_color(index, RGB_ADJ_ORANGE);
@@ -517,6 +517,17 @@ bool rgb_matrix_indicators_advanced_kb(uint8_t led_min, uint8_t led_max) {
             }
         }
 #endif
+
+        // Win key is fixed blue and Alt key is fixed orange in both modes
+        uint8_t win_key_index = g_led_config.matrix_co[5][1];
+        uint8_t alt_key_index = g_led_config.matrix_co[5][2];
+
+        if (win_key_index != NO_LED && win_key_index >= led_min && win_key_index < led_max) {
+            rgb_matrix_set_color(win_key_index, RGB_ADJ_BLUE);
+        }
+        if (alt_key_index != NO_LED && alt_key_index >= led_min && alt_key_index < led_max) {
+            rgb_matrix_set_color(alt_key_index, RGB_ADJ_ORANGE);
+        }
 
         // Show active connection
         connection_indicators();
