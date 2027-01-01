@@ -67,6 +67,7 @@ void wireless_task(void);
 bool smsg_is_busy(void);
 
 void eeconfig_init_kb(void) {
+    confinfo.raw  = 0;
     confinfo.devs = DEVS_USB;
     eeconfig_update_kb(confinfo.raw);
     eeconfig_init_user();
@@ -84,9 +85,6 @@ void early_hardware_init_post(void) {
 
 void keyboard_post_init_kb(void) {
     confinfo.raw = eeconfig_read_kb();
-    if (!confinfo.raw) {
-        eeconfig_init_kb();
-    }
 
     // Set USB_POWER_EN_PIN state before enabling the output to avoid instability
     if (confinfo.devs == DEVS_USB && gpio_read_pin(BT_CABLE_PIN)) {
