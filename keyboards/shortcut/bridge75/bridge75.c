@@ -429,39 +429,71 @@ void blink(uint8_t key_index, uint8_t r, uint8_t g, uint8_t b, bool blink) {
     }
 }
 
+#define CONNECTION_INDICATOR_GRACE_MS 3000
+#define CONNECTION_INDICATOR_DEBOUNCE_MS 300
+
+static uint8_t connection_indicator_state(void) {
+    uint8_t        raw           = *md_getp_state();
+    static uint8_t last_raw      = 0xFF;
+    static uint32_t state_since  = 0;
+    static bool     seen_connected = false;
+
+    if (raw != last_raw) {
+        last_raw    = raw;
+        state_since = timer_read32();
+    }
+    if (raw == MD_STATE_CONNECTED) {
+        seen_connected = true;
+        return raw;
+    }
+    if (raw == MD_STATE_PAIRING) {
+        return raw;
+    }
+    uint32_t elapsed = timer_elapsed32(state_since);
+    if (!seen_connected && elapsed < CONNECTION_INDICATOR_GRACE_MS) {
+        return MD_STATE_CONNECTED;
+    }
+    if (seen_connected && elapsed < CONNECTION_INDICATOR_DEBOUNCE_MS) {
+        return MD_STATE_CONNECTED;
+    }
+    return raw;
+}
+
 void connection_indicators(void) {
+    uint8_t state = connection_indicator_state();
+
     switch (confinfo.devs) {
         case DEVS_BT1: {
-            if (*md_getp_state() == MD_STATE_PAIRING) {
+            if (state == MD_STATE_PAIRING) {
                 blink(DEVS_BT1_INDEX, RGB_ADJ_WHITE, blink_fast);
-            } else if (*md_getp_state() != MD_STATE_CONNECTED) {
+            } else if (state != MD_STATE_CONNECTED) {
                 blink(DEVS_BT1_INDEX, RGB_ADJ_WHITE, blink_slow);
             } else {
                 rgb_matrix_set_color(DEVS_BT1_INDEX, RGB_ADJ_WHITE);
             }
         } break;
         case DEVS_BT2: {
-            if (*md_getp_state() == MD_STATE_PAIRING) {
+            if (state == MD_STATE_PAIRING) {
                 blink(DEVS_BT2_INDEX, RGB_ADJ_WHITE, blink_fast);
-            } else if (*md_getp_state() != MD_STATE_CONNECTED) {
+            } else if (state != MD_STATE_CONNECTED) {
                 blink(DEVS_BT2_INDEX, RGB_ADJ_WHITE, blink_slow);
             } else {
                 rgb_matrix_set_color(DEVS_BT2_INDEX, RGB_ADJ_WHITE);
             }
         } break;
         case DEVS_BT3: {
-            if (*md_getp_state() == MD_STATE_PAIRING) {
+            if (state == MD_STATE_PAIRING) {
                 blink(DEVS_BT3_INDEX, RGB_ADJ_WHITE, blink_fast);
-            } else if (*md_getp_state() != MD_STATE_CONNECTED) {
+            } else if (state != MD_STATE_CONNECTED) {
                 blink(DEVS_BT3_INDEX, RGB_ADJ_WHITE, blink_slow);
             } else {
                 rgb_matrix_set_color(DEVS_BT3_INDEX, RGB_ADJ_WHITE);
             }
         } break;
         case DEVS_2G4: {
-            if (*md_getp_state() == MD_STATE_PAIRING) {
+            if (state == MD_STATE_PAIRING) {
                 blink(DEVS_2G4_INDEX, RGB_ADJ_WHITE, blink_fast);
-            } else if (*md_getp_state() != MD_STATE_CONNECTED) {
+            } else if (state != MD_STATE_CONNECTED) {
                 blink(DEVS_2G4_INDEX, RGB_ADJ_WHITE, blink_slow);
             } else {
                 rgb_matrix_set_color(DEVS_2G4_INDEX, RGB_ADJ_WHITE);
@@ -479,6 +511,8 @@ bool rgb_matrix_indicators_advanced_kb(uint8_t led_min, uint8_t led_max) {
     if (!rgb_matrix_indicators_advanced_user(led_min, led_max)) {
         return false;
     }
+
+    uint8_t connection_state = connection_indicator_state();
 
     // When in Layer 1 show the UX
     if ((current_layer == 1) || (current_layer == 3)) {
@@ -534,7 +568,7 @@ bool rgb_matrix_indicators_advanced_kb(uint8_t led_min, uint8_t led_max) {
 
         // Show active connection
         connection_indicators();
-    } else if (confinfo.devs != DEVS_USB && *md_getp_state() != MD_STATE_CONNECTED) {
+    } else if (confinfo.devs != DEVS_USB && connection_state != MD_STATE_CONNECTED) {
         // Always show wireless connection indicators when not connected
         connection_indicators();
     }
