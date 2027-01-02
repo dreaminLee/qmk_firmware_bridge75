@@ -53,9 +53,6 @@ static long_pressed_key_t long_pressed_keys[] = {
 
 uint32_t post_init_timer = 0x00;
 
-uint8_t blink_index  = 0;
-bool    blink_fast   = true;
-bool    blink_slow   = true;
 
 // Expose md_send_devinfo to support the Bridge75 Bluetooth naming quirk
 // See the readme.md for more information about the quirk.
@@ -421,6 +418,30 @@ void wireless_devs_change_kb(uint8_t old_devs, uint8_t new_devs, bool reset) {
     }
 }
 
+enum {
+    CONNECTION_BLINK_NONE = 0,
+    CONNECTION_BLINK_SLOW,
+    CONNECTION_BLINK_FAST,
+};
+
+#define CONNECTION_BLINK_SLOW_HALF_MS 800
+#define CONNECTION_BLINK_FAST_HALF_MS 400
+
+static uint8_t  connection_blink_mode  = CONNECTION_BLINK_NONE;
+static uint32_t connection_blink_start = 0;
+
+static bool connection_blink_lit(uint8_t mode, uint32_t half_ms) {
+    if (connection_blink_mode != mode) {
+        connection_blink_mode = mode;
+        connection_blink_start = timer_read32();
+    }
+    return ((timer_elapsed32(connection_blink_start) / half_ms) & 1) != 0;
+}
+
+static void connection_blink_reset(void) {
+    connection_blink_mode = CONNECTION_BLINK_NONE;
+}
+
 void blink(uint8_t key_index, uint8_t r, uint8_t g, uint8_t b, bool blink) {
     if (blink) {
         rgb_matrix_set_color(key_index, r, g, b);
@@ -430,51 +451,42 @@ void blink(uint8_t key_index, uint8_t r, uint8_t g, uint8_t b, bool blink) {
 }
 
 void connection_indicators(void) {
+    uint8_t state = *md_getp_state();
+    uint8_t index = 0;
+
     switch (confinfo.devs) {
-        case DEVS_BT1: {
-            if (*md_getp_state() == MD_STATE_PAIRING) {
-                blink(DEVS_BT1_INDEX, RGB_ADJ_WHITE, blink_fast);
-            } else if (*md_getp_state() != MD_STATE_CONNECTED) {
-                blink(DEVS_BT1_INDEX, RGB_ADJ_WHITE, blink_slow);
-            } else {
-                rgb_matrix_set_color(DEVS_BT1_INDEX, RGB_ADJ_WHITE);
-            }
-        } break;
-        case DEVS_BT2: {
-            if (*md_getp_state() == MD_STATE_PAIRING) {
-                blink(DEVS_BT2_INDEX, RGB_ADJ_WHITE, blink_fast);
-            } else if (*md_getp_state() != MD_STATE_CONNECTED) {
-                blink(DEVS_BT2_INDEX, RGB_ADJ_WHITE, blink_slow);
-            } else {
-                rgb_matrix_set_color(DEVS_BT2_INDEX, RGB_ADJ_WHITE);
-            }
-        } break;
-        case DEVS_BT3: {
-            if (*md_getp_state() == MD_STATE_PAIRING) {
-                blink(DEVS_BT3_INDEX, RGB_ADJ_WHITE, blink_fast);
-            } else if (*md_getp_state() != MD_STATE_CONNECTED) {
-                blink(DEVS_BT3_INDEX, RGB_ADJ_WHITE, blink_slow);
-            } else {
-                rgb_matrix_set_color(DEVS_BT3_INDEX, RGB_ADJ_WHITE);
-            }
-        } break;
-        case DEVS_2G4: {
-            if (*md_getp_state() == MD_STATE_PAIRING) {
-                blink(DEVS_2G4_INDEX, RGB_ADJ_WHITE, blink_fast);
-            } else if (*md_getp_state() != MD_STATE_CONNECTED) {
-                blink(DEVS_2G4_INDEX, RGB_ADJ_WHITE, blink_slow);
-            } else {
-                rgb_matrix_set_color(DEVS_2G4_INDEX, RGB_ADJ_WHITE);
-            }
-        } break;
+        case DEVS_BT1:
+            index = DEVS_BT1_INDEX;
+            break;
+        case DEVS_BT2:
+            index = DEVS_BT2_INDEX;
+            break;
+        case DEVS_BT3:
+            index = DEVS_BT3_INDEX;
+            break;
+        case DEVS_2G4:
+            index = DEVS_2G4_INDEX;
+            break;
+        default:
+            return;
+    }
+
+    if (state == MD_STATE_PAIRING) {
+        blink(index, RGB_ADJ_WHITE, connection_blink_lit(CONNECTION_BLINK_FAST, CONNECTION_BLINK_FAST_HALF_MS));
+    } else if (state != MD_STATE_CONNECTED) {
+        blink(index, RGB_ADJ_WHITE, connection_blink_lit(CONNECTION_BLINK_SLOW, CONNECTION_BLINK_SLOW_HALF_MS));
+    } else {
+        connection_blink_reset();
+        rgb_matrix_set_color(index, RGB_ADJ_WHITE);
     }
 }
 
 bool rgb_matrix_indicators_advanced_kb(uint8_t led_min, uint8_t led_max) {
     uint8_t current_layer = get_highest_layer(default_layer_state | layer_state);
-    blink_index = blink_index + 1;
-    blink_fast  = (blink_index % (BLINK_BASE/2) == 0) ? !blink_fast : blink_fast;
-    blink_slow  = (blink_index % BLINK_BASE == 0) ? !blink_slow : blink_slow;
+
+    if (*md_getp_state() == MD_STATE_CONNECTED) {
+        connection_blink_reset();
+    }
 
     if (!rgb_matrix_indicators_advanced_user(led_min, led_max)) {
         return false;
